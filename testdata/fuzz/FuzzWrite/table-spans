@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\\rtf1\\trowd\\clmgf\\cellx1000\\clmrg\\cellx2000\\clvmgf\\cellx3000\\intbl a\\cell b\\cell c\\cell\\row\\trowd\\clvmrg\\cellx1000\\cellx2000\\intbl\\cell d\\cell\\row}")

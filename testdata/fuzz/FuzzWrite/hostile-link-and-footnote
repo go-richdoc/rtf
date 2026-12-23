@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\\rtf1 {\\field{\\*\\fldinst{HYPERLINK \"javascript:x\"}}{\\fldrslt bad}}{\\footnote {\\footnote nested}}\\u-4064?\\u55357?\\u56832?\\par}")
