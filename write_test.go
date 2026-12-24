@@ -120,6 +120,34 @@ func TestWriteIsDeterministic(t *testing.T) {
 	}
 }
 
+func TestNestedLinksStayReadable(t *testing.T) {
+	for _, n := range []int{10, 30, 33, 34, 60, 98, 120} {
+		var in richdoc.Inline = txt("x")
+		for i := 0; i < n; i++ {
+			in = richdoc.Link{URL: "https://a.test/", Inlines: []richdoc.Inline{in}}
+		}
+		b, err := Write(doc(para(in)))
+		if err != nil {
+			if !errors.Is(err, ErrLimit) {
+				t.Fatalf("%d links: %v", n, err)
+			}
+			continue
+		}
+		if _, err := Parse(b, Limits{}); err != nil {
+			t.Errorf("%d nested links written, then refused by the reader: %v", n, err)
+		}
+	}
+}
+
+func TestACrossRefTargetCannotBreakTheInstruction(t *testing.T) {
+	out := writeOK(t, doc(para(richdoc.CrossRef{Target: "a\nb\u2029c\u2028d", Inlines: []richdoc.Inline{txt("see")}})))
+	i := strings.Index(out, "HYPERLINK")
+	j := strings.Index(out[i:], "}}")
+	if inst := out[i : i+j]; strings.Contains(inst, `\par`) || strings.Contains(inst, `\line`) {
+		t.Errorf("a control word in the instruction: %s", inst)
+	}
+}
+
 func TestAlignmentControlWords(t *testing.T) {
 	for class, want := range map[string]string{
 		"align-center": `\qc`, "align-right": `\qr`, "align-justify": `\qj`,
@@ -225,6 +253,8 @@ func TestLinksPolicy(t *testing.T) {
 		{"javascript:alert(1)", false}, {"file:///etc/passwd", false}, {"data:text/html,x", false},
 		{"java\tscript:x", false}, {"https://a.test/\x00", false}, {"", false}, {"  ", false},
 		{"https://a.test/\x7f", false},
+		{`\\evil.example\share\x`, false}, {"//evil.example/share/x", false}, {`/\evil.example/share`, false},
+		{"https://a.test/\u2029x", false}, {"https://a.test/\u2028x", false}, {"https://a.test/\u0085x", false},
 	} {
 		if got := safeLink(c.url); got != c.safe {
 			t.Errorf("safeLink(%q) = %v, want %v", c.url, got, c.safe)

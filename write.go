@@ -350,13 +350,15 @@ func (w *writer) field(url, bookmark string, ins []richdoc.Inline, depth int) {
 		url = bookmark
 	}
 	w.out.WriteString("\"")
-	escape(w.out, strings.ReplaceAll(url, "\"", "%22"))
+	escape(w.out, strings.ReplaceAll(strings.NewReplacer("\u2028", " ", "\u2029", " ", "\n", " ", "\r", " ", "\t", " ").Replace(url), "\"", "%22"))
 	w.out.WriteString("\"}}{\\fldrslt{\\ul ")
-	w.inlines(ins, depth)
+	// A field opens three groups, so it costs three levels of the bound.
+	w.inlines(ins, depth+2)
 	w.out.WriteString("}}}")
 }
 
 func (w *writer) footnote(n richdoc.Footnote, depth int) {
+	// depth is bounded by the inline walk that called this.
 	if w.footnoted {
 		w.out.WriteString("(")
 		escape(w.out, strings.TrimSpace(richdoc.PlainText(&richdoc.Document{Blocks: n.Blocks})))
@@ -379,8 +381,16 @@ func safeLink(u string) bool {
 		if r < 0x20 || r == 0x7f {
 			return false
 		}
+		if (r >= 0x80 && r <= 0x9f) || r == 0x2028 || r == 0x2029 || r == '\\' {
+			return false
+		}
 	}
 	if u == "" {
+		return false
+	}
+	// "//host/share" is a UNC path to Word, which would open it (and send
+	// credentials): file: access by another spelling.
+	if strings.HasPrefix(u, "//") {
 		return false
 	}
 	i := strings.IndexAny(u, ":/?#")
