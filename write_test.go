@@ -120,6 +120,26 @@ func TestWriteIsDeterministic(t *testing.T) {
 	}
 }
 
+func TestAlignmentControlWords(t *testing.T) {
+	for class, want := range map[string]string{
+		"align-center": `\qc`, "align-right": `\qr`, "align-justify": `\qj`,
+	} {
+		d := doc(richdoc.Paragraph{Classes: []string{class}, Inlines: []richdoc.Inline{txt("x")}})
+		b, err := Write(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(b), want) {
+			t.Errorf("%s: missing %s in %s", class, want, b)
+		}
+		for _, other := range []string{`\qc`, `\qr`, `\qj`} {
+			if other != want && strings.Contains(string(b), other) {
+				t.Errorf("%s: unexpected %s in %s", class, other, b)
+			}
+		}
+	}
+}
+
 func TestRoundTrip(t *testing.T) {
 	d := doc(
 		richdoc.Heading{Level: 2, Inlines: []richdoc.Inline{txt("Title \u00e9")}},
