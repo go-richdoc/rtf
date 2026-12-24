@@ -425,6 +425,58 @@ func TestARefusalInsideACellStopsTheTable(t *testing.T) {
 	}
 }
 
+// Only the block guard can refuse a chain that ends in a block with no inlines.
+func TestDeepBlocksWithoutInlinesAreRefused(t *testing.T) {
+	var deep richdoc.Block = richdoc.CodeBlock{Text: "c"}
+	for i := 0; i < MaxWriteDepth+5; i++ {
+		deep = richdoc.BlockQuote{Blocks: []richdoc.Block{deep}}
+	}
+	b, err := Write(doc(deep))
+	if !errors.Is(err, ErrLimit) || b != nil {
+		t.Fatalf("got %d bytes, err %v", len(b), err)
+	}
+}
+
+func TestAnEmptyParagraphIsNotWritten(t *testing.T) {
+	if out := writeOK(t, doc(richdoc.Paragraph{})); strings.Contains(out, "\\par\n") {
+		t.Errorf("an empty paragraph was written:\n%s", out)
+	}
+	if out := writeOK(t, doc(para(txt("x")))); strings.Count(out, "\\par\n") != 1 {
+		t.Errorf("want one paragraph:\n%s", out)
+	}
+}
+
+func TestACellOfNothingStillEndsInCell(t *testing.T) {
+	out := writeOK(t, doc(richdoc.Table{Rows: [][]richdoc.Cell{{
+		{Blocks: []richdoc.Block{richdoc.Paragraph{}}},
+	}}}))
+	if strings.Count(out, "\\pard\\intbl\\cell\n") != 1 {
+		t.Errorf("want one empty cell:\n%s", out)
+	}
+}
+
+// After a refusal the remaining rows are not walked: the work stays flat.
+func TestARefusedTableStopsWalkingRows(t *testing.T) {
+	var deep richdoc.Block = para(txt("x"))
+	for i := 0; i < MaxWriteDepth+5; i++ {
+		deep = richdoc.BlockQuote{Blocks: []richdoc.Block{deep}}
+	}
+	mk := func(n int) *richdoc.Document {
+		rows := make([][]richdoc.Cell, n)
+		rows[0] = []richdoc.Cell{{Blocks: []richdoc.Block{deep}}}
+		for i := 1; i < n; i++ {
+			rows[i] = []richdoc.Cell{{Inlines: []richdoc.Inline{txt("y")}}}
+		}
+		return doc(richdoc.Table{Rows: rows})
+	}
+	short, long := mk(1), mk(3000)
+	a1 := testing.AllocsPerRun(5, func() { _, _ = Write(short) })
+	a2 := testing.AllocsPerRun(5, func() { _, _ = Write(long) })
+	if a2 > a1+1000 {
+		t.Errorf("rows after a refusal were still walked: %v allocs against %v", a2, a1)
+	}
+}
+
 func TestAlignmentOfAColumnReachesEveryParagraphKind(t *testing.T) {
 	out := writeOK(t, doc(richdoc.Table{
 		Align: []richdoc.Alignment{richdoc.AlignCenter},
