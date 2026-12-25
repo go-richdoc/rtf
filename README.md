@@ -1,6 +1,7 @@
 # rtf
 
-A pure-Go RTF (Rich Text Format) reader that produces a
+A pure-Go RTF (Rich Text Format) writer ([`Write`](#write-a-richdoc-document-as-rtf))
+and reader that produces a
 [richdoc](https://github.com/go-richdoc/richdoc) document, so that RTF can be
 rendered, converted and diffed by everything else in the go-richdoc family
 (for example `go-pdfkit/doc2pdf`).
@@ -146,6 +147,55 @@ the labels of list items (a bullet, `1.`), and three (`fdo47036`, `fdo49892`,
 `fdo57708`) differ because their text is in a positioned frame (`\posx`), which
 LibreOffice's text export leaves out and this reader keeps. Outside frames, every
 word of ours is in LibreOffice's output.
+
+## Write: a richdoc document as RTF
+
+```go
+out, err := rtf.Write(doc) // *richdoc.Document -> []byte; a nil document is an empty page
+if errors.Is(err, rtf.ErrLimit) {
+	// the document nests or spans past MaxWriteDepth, MaxWriteCols or
+	// MaxWriteCells; no bytes were returned
+}
+```
+
+Added in the release after v0.1.2. The output is read back by `Parse` (it has
+not been opened in Word here); `Parse(Write(d))` is the round-trip oracle and
+`FuzzWrite` asserts it (parse, write, parse, with the groups balanced).
+
+What is written: title, author and description in `\info`; headings
+(`\outlinelvlN`, sized by level); paragraphs with `align-center`, `align-right`
+and `align-justify`; bold, italic and strike; code in Courier New; bullet and
+numbered lists (literal markers, indented); block quotes (indent and a left
+border); thematic breaks; tables with a header row (`\trhdr`), borders, column
+alignment, and column and row spans (`\clmgf`/`\clmrg`, `\clvmgf`/`\clvmrg`);
+`HYPERLINK` fields; bookmarks; footnotes.
+
+What is not: pictures (the alt text is written, since the model holds a URL and
+RTF holds bytes); `RawBlock` and `RawInline` (dropped); a footnote inside a
+footnote (written as its text in parentheses); a table inside a table cell
+(flattened into paragraphs); maths (its TeX source, in code font); a link whose
+scheme is not http, https or mailto, nor relative nor a `#fragment` (written as
+its text). The safe-link rule is a deliberate copy of the one in
+`go-richdoc/html`, which this package must not depend on.
+
+Escaping follows the RTF 1.9.1 specification, "Rich Text Format (RTF)
+Specification Version 1.9.1" (Microsoft, 20 March 2008), pages 9-10 and 14-15:
+`\\`, `\{` and `\}` for the three special characters; every character outside
+printable ASCII as `\uN?` with N a signed 16-bit number (U+F020 is `\u-4064?`),
+under `\uc1` so a reader skips exactly the one `?`. A character above U+FFFF is
+written as its two UTF-16 code units, two `\uN?`; the pages read do not state
+that rule, so it is this package's choice and the round trip through `Parse`
+is what checks it. A tab is `\tab`, a newline `\line`, any other control
+character is dropped. Every string of the document goes through one function,
+so a text, URL or identifier cannot open or close a group or start a control
+word; the tests write the hostile string `}{\field{\*\fldinst...` through every
+position that holds text and check that it comes back as text.
+
+Bounds, each a refusal that wraps `ErrLimit` and returns nothing:
+`MaxWriteDepth` (100: blocks and inlines nest into output groups, and the
+reader refuses groups deeper than 256), `MaxWriteCols` (1024 columns in a row)
+and `MaxWriteCells` (2^20 cells in a document, spans counted, because one cell
+spanning 1024 columns is one cell in the model and 1024 in the file).
 
 ## Testing
 
