@@ -10,6 +10,13 @@ import (
 
 func writeOK(t *testing.T, d *richdoc.Document) string {
 	t.Helper()
+	// A crash is a failed assertion about the writer, not a process abort that
+	// hides which guard was missing.
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("Write crashed instead of returning: %v", r)
+		}
+	}()
 	b, err := Write(d)
 	if err != nil {
 		t.Fatalf("Write: %v", err)
