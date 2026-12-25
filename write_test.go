@@ -384,6 +384,26 @@ func TestTableEdgeCases(t *testing.T) {
 	}
 }
 
+// A row span covers a column of the rows below it; their own cells must still
+// all be written.
+func TestRowSpanKeepsEveryCellOfTheRowsBelow(t *testing.T) {
+	cell := func(s string) richdoc.Cell { return richdoc.Cell{Inlines: []richdoc.Inline{txt(s)}} }
+	rs := func(s string) richdoc.Cell { return richdoc.Cell{Inlines: []richdoc.Inline{txt(s)}, RowSpan: 2} }
+	for name, rows := range map[string][][]richdoc.Cell{
+		"first": {{rs("AAA")}, {cell("BBB"), cell("CCC")}},
+		"mid":   {{rs("HHH"), cell("xxx")}, {cell("DDD"), cell("EEE")}},
+	} {
+		out := writeOK(t, doc(richdoc.Table{Rows: rows}))
+		for _, r := range rows {
+			for _, c := range r {
+				if want := c.Inlines[0].(richdoc.Text).Value; !strings.Contains(out, want) {
+					t.Errorf("%s: %q is missing from\n%s", name, want, out)
+				}
+			}
+		}
+	}
+}
+
 func TestLimitsAreRefused(t *testing.T) {
 	cell := richdoc.Cell{Inlines: []richdoc.Inline{txt("x")}}
 	var deepBlocks richdoc.Block = para(txt("x"))
@@ -559,6 +579,42 @@ func FuzzWrite(f *testing.F) {
 		}
 		if _, err := Parse(out, Limits{}); err != nil {
 			t.Fatalf("the reader refused what Write produced: %v\n%s", err, out)
+		}
+	})
+}
+
+// noPanic runs f and reports a panic as a test failure, so a guard whose only
+// job is to stop a crash is held by an assertion and not by luck.
+func noPanic(t *testing.T, what string, f func()) {
+	t.Helper()
+	defer func() {
+		if r := recover(); r != nil {
+			t.Errorf("%s: the writer crashed instead of returning: %v", what, r)
+		}
+	}()
+	f()
+}
+
+func TestATableWithoutColumnsOrWithShortRowsDoesNotCrash(t *testing.T) {
+	cell := func(s string) richdoc.Cell { return richdoc.Cell{Inlines: []richdoc.Inline{txt(s)}} }
+	// Rows that hold no cell: there is no column to divide the width among.
+	noPanic(t, "rows without cells", func() {
+		out := writeOK(t, doc(richdoc.Table{Rows: [][]richdoc.Cell{{}, {}}}))
+		if strings.Contains(out, `\trowd`) || strings.Contains(out, `\row`) {
+			t.Errorf("a grid of no columns wrote a row:\n%s", out)
+		}
+	})
+	// A short row is padded with empty cells, which have no content to walk.
+	noPanic(t, "short row", func() {
+		out := writeOK(t, doc(richdoc.Table{Rows: [][]richdoc.Cell{
+			{cell("a"), cell("b"), cell("c")},
+			{cell("d")},
+		}}))
+		if n := strings.Count(out, "\\pard\\intbl\\cell\n"); n != 2 {
+			t.Errorf("want two padding cells, got %d:\n%s", n, out)
+		}
+		if n := strings.Count(out, `\cellx`); n != 6 {
+			t.Errorf("want six cell boundaries, got %d:\n%s", n, out)
 		}
 	})
 }

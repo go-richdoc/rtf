@@ -455,8 +455,19 @@ func (w *writer) table(c ctx, t richdoc.Table, depth int) {
 		return
 	}
 	ncols := 0
-	for _, r := range rows {
+	// Columns a row-spanning cell from above still covers count toward the
+	// width of the rows below it, or their last cells would be cut off.
+	var covers []struct{ rows, span int }
+	for ri, r := range rows {
 		n := 0
+		kept := covers[:0]
+		for _, cv := range covers {
+			n += cv.span
+			if cv.rows--; cv.rows > 0 {
+				kept = append(kept, cv)
+			}
+		}
+		covers = kept
 		for _, cell := range r {
 			span := max(cell.ColSpan, 1)
 			if span > MaxWriteCols || n+span > MaxWriteCols {
@@ -464,6 +475,9 @@ func (w *writer) table(c ctx, t richdoc.Table, depth int) {
 				return
 			}
 			n += span
+			if rs := min(max(cell.RowSpan, 1), len(rows)-ri); rs > 1 {
+				covers = append(covers, struct{ rows, span int }{rs - 1, span})
+			}
 		}
 		ncols = max(ncols, n)
 	}
@@ -476,7 +490,7 @@ func (w *writer) table(c ctx, t richdoc.Table, depth int) {
 		hflag string
 	}
 	pending := make([]cover, ncols)
-	width := 9000 / ncols
+	width := 9000 / max(ncols, 1)
 	for ri, r := range rows {
 		if w.err != nil {
 			return
